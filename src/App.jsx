@@ -1,20 +1,42 @@
 import { useEffect, useState } from "react";
-import SearchBar from "./components/SearchBar";
-import WeatherCard from "./components/WeatherCard";
-import Forecast from "./components/Forecast";
-import Loader from "./components/Loader";
+import Navbar from "./components/Navbar";
+import Home from "./pages/Home";
+import PuneTalukas from "./pages/PuneTalukas";
 
 import {
   getWeatherByCity,
   getWeatherByCoords,
-  getForecast,
+  getFullForecast,
 } from "./services/weatherApi";
+import WeeklyForecastPage from "./pages/WeeklyForecastPage";
+import CitiesPage from "./pages/CitiesPage";
+import AboutPage from "./pages/AboutPage";
 
 function App() {
+  const [activeTab, setActiveTab] = useState("home");
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState([]);
+  const [fullForecast, setFullForecast] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const [searchHistory, setSearchHistory] = useState(() => {
+    const saved = localStorage.getItem("weatherSearchHistory");
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [favoriteCities, setFavoriteCities] = useState(() => {
+    const saved = localStorage.getItem("weatherFavoriteCities");
+    return saved ? JSON.parse(saved) : ["Pune", "Mumbai", "Delhi"];
+  });
+
+  useEffect(() => {
+    localStorage.setItem("weatherSearchHistory", JSON.stringify(searchHistory));
+  }, [searchHistory]);
+
+  useEffect(() => {
+    localStorage.setItem("weatherFavoriteCities", JSON.stringify(favoriteCities));
+  }, [favoriteCities]);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -26,6 +48,14 @@ function App() {
             pos.coords.longitude
           );
           setWeather(data);
+
+          if (data && data.name) {
+            const fullData = await getFullForecast(data.name);
+            setFullForecast(fullData);
+            const dailyData = fullData.filter((_, index) => index % 8 === 0);
+            setForecast(dailyData.slice(0, 5));
+          }
+
           setLoading(false);
         } catch {
           setLoading(false);
@@ -42,8 +72,16 @@ function App() {
       const data = await getWeatherByCity(city);
       setWeather(data);
 
-      const forecastData = await getForecast(city);
-      setForecast(forecastData);
+      const fullForecastData = await getFullForecast(city);
+      setFullForecast(fullForecastData);
+
+      const dailyData = fullForecastData.filter((_, index) => index % 8 === 0);
+      setForecast(dailyData.slice(0, 5));
+
+      setSearchHistory((prev) => {
+        const newHistory = [data.name, ...prev.filter((c) => c !== data.name)];
+        return newHistory.slice(0, 5); // keep last 5
+      });
 
       setLoading(false);
     } catch {
@@ -55,7 +93,8 @@ function App() {
   };
 
   const getBackground = () => {
-    if (!weather) return "bg-gradient-to-r from-gray-800 to-gray-900";
+    if (activeTab === "pune") return "bg-gradient-to-r from-gray-900 to-gray-800"; // static bg for Pune page
+    if (!weather) return "bg-gradient-to-r from-gray-900 to-gray-800";
 
     const condition = weather.weather[0].main.toLowerCase();
 
@@ -66,21 +105,41 @@ function App() {
     if (condition.includes("rain"))
       return "bg-[url('https://images.unsplash.com/photo-1501696461415-6bd6660c6742')] bg-cover";
 
-    return "bg-gradient-to-r from-gray-800 to-gray-900";
+    return "bg-gradient-to-r from-gray-900 to-gray-800";
   };
 
   return (
-    <div className={`min-h-screen text-white text-center p-6 ${getBackground()}`}>
-      <h1 className="text-3xl font-bold">🌦️ Weather App</h1>
+    <div className={`min-h-screen text-white text-center flex flex-col transition-all ${getBackground()}`}>
+      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} onSearch={handleSearch} />
 
-      <SearchBar onSearch={handleSearch} />
-
-      {loading && <Loader />}
-
-      {error && <p className="mt-4 font-semibold">{error}</p>}
-
-      <WeatherCard data={weather} />
-      <Forecast data={forecast} />
+      <div className="flex-1 w-full px-4 md:px-8 mt-4">
+        {activeTab === "home" && (
+          <Home
+            weather={weather}
+            forecast={forecast}
+            fullForecast={fullForecast}
+            loading={loading}
+            error={error}
+            handleSearch={handleSearch}
+            searchHistory={searchHistory}
+          />
+        )}
+        {activeTab === "weekly" && (
+          <WeeklyForecastPage fullForecast={fullForecast} cityName={weather?.name} />
+        )}
+        {activeTab === "cities" && (
+          <CitiesPage
+            favoriteCities={favoriteCities}
+            setFavoriteCities={setFavoriteCities}
+            onSelectCity={(city) => {
+              handleSearch(city);
+              setActiveTab("home");
+            }}
+          />
+        )}
+        {activeTab === "about" && <AboutPage />}
+        {activeTab === "pune" && <PuneTalukas />}
+      </div>
     </div>
   );
 }
